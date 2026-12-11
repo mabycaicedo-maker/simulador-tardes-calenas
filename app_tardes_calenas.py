@@ -1,6 +1,8 @@
 import os
 import time
 import json
+import base64
+import markdown
 import pandas as pd
 import matplotlib.pyplot as plt
 import streamlit as st
@@ -50,7 +52,12 @@ MODELOS_RESPALDO = [
 def procesar_archivo_subido(archivo_o_buffer, nombre_archivo: str) -> tuple[str, pd.DataFrame]:
     ext = os.path.splitext(nombre_archivo)[1].lower()
     if ext == ".csv":
-        df = pd.read_csv(archivo_o_buffer, sep=None, engine="python")
+        try:
+            df = pd.read_csv(archivo_o_buffer)
+        except Exception:
+            if hasattr(archivo_o_buffer, "seek"):
+                archivo_o_buffer.seek(0)
+            df = pd.read_csv(archivo_o_buffer, sep=None, engine="python")
     elif ext in [".xlsx", ".xls"]:
         df = pd.read_excel(archivo_o_buffer)
     elif ext == ".json":
@@ -229,6 +236,158 @@ def crear_figuras_matplotlib(spec_visual_json: str) -> list:
     return figuras
 
 
+def generar_html_ejecutivo(resultados: dict, figuras: list, nombre_base: str) -> str:
+    """Construye un documento HTML profesional autocontenido con tablas y gráficos incrustados."""
+    cuerpo_informe_html = markdown.markdown(
+        resultados["informe_final"],
+        extensions=["tables", "fenced_code"]
+    )
+    payload_3_html = markdown.markdown(
+        resultados["payload_3"],
+        extensions=["tables", "fenced_code"]
+    )
+
+    bloque_graficos_html = ""
+    if figuras:
+        bloque_graficos_html += "<h2>Visualizaciones Generadas</h2><div class='charts-grid'>"
+        for item in figuras:
+            buf = BytesIO()
+            item["fig"].savefig(buf, format="png", bbox_inches="tight", dpi=140)
+            img_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+            bloque_graficos_html += f"""
+            <div class="chart-card">
+                <h3>{item['titulo']}</h3>
+                <img src="data:image/png;base64,{img_b64}" alt="{item['titulo']}"/>
+                <p class="decision-box"><strong>Decisión que respalda:</strong> {item['decision']}</p>
+            </div>
+            """
+        bloque_graficos_html += "</div>"
+
+    html_completo = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Informe Ejecutivo - Tardes Caleñas ({nombre_base})</title>
+    <style>
+        body {{
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            line-height: 1.6;
+            color: #1F2933;
+            background-color: #F4F7F9;
+            margin: 0;
+            padding: 2rem;
+        }}
+        .container {{
+            max-width: 980px;
+            margin: 0 auto;
+            background: #FFFFFF;
+            padding: 2.5rem 3rem;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        }}
+        .header-banner {{
+            background: linear-gradient(90deg, #0E4D64 0%, #137177 100%);
+            color: #FFFFFF;
+            padding: 1.8rem 2rem;
+            border-radius: 10px;
+            margin-bottom: 2rem;
+        }}
+        .header-banner h1 {{ margin: 0; font-size: 1.7rem; }}
+        .header-banner p {{ margin: 0.4rem 0 0 0; color: #E0F2F1; font-size: 0.95rem; }}
+        h1, h2, h3 {{ color: #0E4D64; }}
+        h2 {{ border-bottom: 2px solid #E4E7EB; padding-bottom: 0.4rem; margin-top: 2rem; }}
+        table {{
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1.2rem 0;
+            font-size: 0.92rem;
+        }}
+        th, td {{
+            border: 1px solid #D9E2EC;
+            padding: 10px 14px;
+            text-align: left;
+        }}
+        th {{
+            background-color: #0E4D64;
+            color: #FFFFFF;
+            font-weight: 600;
+        }}
+        tr:nth-child(even) {{ background-color: #F8FAFC; }}
+        .charts-grid {{
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            margin-top: 1rem;
+        }}
+        .chart-card {{
+            border: 1px solid #D9E2EC;
+            border-radius: 8px;
+            padding: 1rem;
+            background: #FAFCFF;
+        }}
+        .chart-card img {{ max-width: 100%; height: auto; border-radius: 4px; }}
+        .decision-box {{
+            background: #E6F4F1;
+            border-left: 4px solid #137177;
+            padding: 0.6rem 0.9rem;
+            font-size: 0.88rem;
+            margin-top: 0.8rem;
+        }}
+        pre {{
+            background: #102A43;
+            color: #F0F4F8;
+            padding: 1rem;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-size: 0.82rem;
+        }}
+        .footer {{
+            margin-top: 3rem;
+            padding-top: 1rem;
+            border-top: 1px solid #D9E2EC;
+            font-size: 0.85rem;
+            color: #616E7C;
+            text-align: center;
+        }}
+        @media (max-width: 768px) {{
+            .charts-grid {{ grid-template-columns: 1fr; }}
+            body {{ padding: 1rem; }}
+            .container {{ padding: 1.5rem; }}
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header-banner">
+            <h1>🌴 Expediente Ejecutivo Multiagente — Tardes Caleñas</h1>
+            <p>Proyecto Integrador Universidad del Valle • Fuente analizada: <strong>{nombre_base}</strong></p>
+        </div>
+
+        {cuerpo_informe_html}
+
+        {bloque_graficos_html}
+
+        <hr style="margin: 2.5rem 0; border: none; border-top: 2px dashed #CBD2D9;">
+        <h2>🔬 Anexo Técnico: Trazabilidad de Payloads</h2>
+        <h3>Payload 1: Agente 1 (Auditor y Limpiador) → Agente 2</h3>
+        <pre>{resultados['payload_1']}</pre>
+
+        <h3>Payload 2: Agente 2 (Analista Estadístico) → Agente 3</h3>
+        <pre>{resultados['payload_2']}</pre>
+
+        <h3>Payload 3: Agente 3 (Director de Operaciones) → Agente 4</h3>
+        {payload_3_html}
+
+        <div class="footer">
+            Generado automáticamente por el Sistema Multiagente Agnóstico de IA • Centro Turístico Tardes Caleñas (Sede Rozo)
+        </div>
+    </div>
+</body>
+</html>"""
+    return html_completo
+
+
 st.markdown("""
 <div class="main-header">
     <h1>🌴 Simulador Multiagente de IA Agnóstico — Tardes Caleñas</h1>
@@ -281,17 +440,17 @@ DATASETS_DEMO = {
     ),
     "Prueba B: Comentarios y PQR de Clientes": (
         "prueba_b_pqr.csv",
-        """id,comentario
-1,"Fila eterna en el bar, casi 30 minutos para dos cervezas."
-2,"Nos dieron las gaseosas calientes porque se acabó el hielo."
-3,"Muy bonito el lugar y las piscinas limpias, volveremos."
-4,"No dejan entrar ni una botella de agua y adentro no hay gaseosa a las 3pm."
-5,"El sancocho estuvo delicioso pero se demoró 45 minutos en llegar."
-6,"Pésima atención en la caja de licores, una sola persona cobrando."
-7,"La cerveza estaba tibia, con este calor de Rozo es inaceptable."
-8,"Excelente ambiente familiar y buena música."
-9,"Se acabó el aguardiente tapa azul temprano el domingo."
-10,"Mucho desorden para reclamar la comida, no llaman bien los turnos." """
+        'id,comentario\n'
+        '1,"Fila eterna en el bar, casi 30 minutos para dos cervezas."\n'
+        '2,"Nos dieron las gaseosas calientes porque se acabó el hielo."\n'
+        '3,"Muy bonito el lugar y las piscinas limpias, volveremos."\n'
+        '4,"No dejan entrar ni una botella de agua y adentro no hay gaseosa a las 3pm."\n'
+        '5,"El sancocho estuvo delicioso pero se demoró 45 minutos en llegar."\n'
+        '6,"Pésima atención en la caja de licores, una sola persona cobrando."\n'
+        '7,"La cerveza estaba tibia, con este calor de Rozo es inaceptable."\n'
+        '8,"Excelente ambiente familiar y buena música."\n'
+        '9,"Se acabó el aguardiente tapa azul temprano el domingo."\n'
+        '10,"Mucho desorden para reclamar la comida, no llaman bien los turnos."'
     ),
     "Prueba C: Datos Sucios con 30% Nulos y Errores": (
         "prueba_c_ruido.csv",
@@ -344,18 +503,12 @@ if btn_ejecutar:
         with tab1:
             st.markdown(resultados["informe_final"])
             st.divider()
-            expediente_md = (
-                f"# EXPEDIENTE MULTIAGENTE - TARDES CALEÑAS\n\n"
-                f"{resultados['informe_final']}\n\n---\n\n"
-                f"## PAYLOAD 1\n```json\n{resultados['payload_1']}\n```\n\n"
-                f"## PAYLOAD 2\n```json\n{resultados['payload_2']}\n```\n\n"
-                f"## PAYLOAD 3\n{resultados['payload_3']}"
-            )
+            reporte_html = generar_html_ejecutivo(resultados, figuras, nombre_base)
             st.download_button(
-                label="⬇️ Descargar Expediente Completo (.md)",
-                data=expediente_md.encode("utf-8"),
-                file_name=f"Informe_Tardes_Calenas_{os.path.splitext(nombre_base)[0]}.md",
-                mime="text/markdown",
+                label="⬇️ Descargar Informe Ejecutivo Completo (.html)",
+                data=reporte_html.encode("utf-8"),
+                file_name=f"Informe_Tardes_Calenas_{os.path.splitext(nombre_base)[0]}.html",
+                mime="text/html",
             )
 
         with tab2:
