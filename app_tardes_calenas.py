@@ -40,7 +40,11 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-MODEL_ID = "gemini-3.5-flash-lite"
+MODELOS_RESPALDO = [
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-2.5-pro",
+]
 
 
 def procesar_archivo_subido(archivo_o_buffer, nombre_archivo: str) -> tuple[str, pd.DataFrame]:
@@ -82,12 +86,24 @@ def llamar_gemini(client: genai.Client, rol_sistema: str, prompt_usuario: str, f
     if forzar_json:
         config_kwargs["response_mime_type"] = "application/json"
 
-    response = client.models.generate_content(
-        model=MODEL_ID,
-        contents=prompt_usuario,
-        config=types.GenerateContentConfig(**config_kwargs),
-    )
-    return response.text
+    ultimo_error = None
+    for modelo in MODELOS_RESPALDO:
+        for intento in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=modelo,
+                    contents=prompt_usuario,
+                    config=types.GenerateContentConfig(**config_kwargs),
+                )
+                return response.text
+            except Exception as e:
+                ultimo_error = e
+                error_str = str(e)
+                if "503" in error_str or "UNAVAILABLE" in error_str or "429" in error_str or "404" in error_str:
+                    time.sleep(3)
+                    continue
+                raise e
+    raise ultimo_error
 
 
 def ejecutar_flujo_agentes(client: genai.Client, datos_crudos_json: str) -> dict:
